@@ -5673,6 +5673,87 @@ private slots:
         QTRY_VERIFY(f.pane->property("fileKeys").toBool());
     }
 
+    void listHeadingsSortTheList()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QVERIFY(QDir(dir.path()).mkpath("zdir"));
+        const QString smallOld = dir.filePath("alpha.txt");
+        const QString bigNew = dir.filePath("beta.txt");
+        write(smallOld, "x");
+        write(bigNew, QByteArray(4096, 'b'));
+        const QDateTime base(QDate(2025, 1, 10), QTime(12, 0, 0), QTimeZone::utc());
+        for (const auto &[path, when] : {std::pair{smallOld, base}, std::pair{bigNew, base.addSecs(3600)}}) {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::ReadWrite | QIODevice::ExistingOnly));
+            QVERIFY(file.setFileTime(when, QFileDevice::FileModificationTime));
+        }
+
+        FolioWindowFixture f(dir.path(), dir.path(), QStringLiteral("list"), QSize(1000, 640), 3);
+        QVERIFY(f.ready);
+        FolderModel *m = f.backend->folder();
+        const auto names = [&] {
+            QStringList out;
+            for (int i = 0; i < m->count(); ++i)
+                out << m->get(i).value("name").toString();
+            return out;
+        };
+
+        auto *header = f.pane->findChild<QQuickItem *>(QStringLiteral("sortHeader"));
+        auto *name = f.pane->findChild<QQuickItem *>(QStringLiteral("sortHeadingName"));
+        auto *size = f.pane->findChild<QQuickItem *>(QStringLiteral("sortHeadingSize"));
+        auto *modified = f.pane->findChild<QQuickItem *>(QStringLiteral("sortHeadingModified"));
+        QVERIFY(header && name && size && modified);
+        QTRY_VERIFY(header->isVisible() && modified->isVisible() && size->isVisible());
+        QCOMPARE(m->sortMode(), QStringLiteral("name"));
+        QVERIFY(name->property("active").toBool());
+        QVERIFY(!modified->property("active").toBool());
+
+        // Each heading sorts by its column; Modified turns round on a second
+        // click, as Newest and Oldest are a pair.
+        clickItem(f.window, modified);
+        QTRY_COMPARE(m->sortMode(), QStringLiteral("modified"));
+        QTRY_VERIFY(names().indexOf("beta.txt") < names().indexOf("alpha.txt"));
+        QVERIFY(modified->property("active").toBool() && !modified->property("reversed").toBool());
+        QVERIFY(!name->property("active").toBool());
+        clickItem(f.window, modified);
+        QTRY_COMPARE(m->sortMode(), QStringLiteral("oldest"));
+        QVERIFY(modified->property("reversed").toBool());
+        clickItem(f.window, modified);
+        QTRY_COMPARE(m->sortMode(), QStringLiteral("modified"));
+
+        clickItem(f.window, size);
+        QTRY_COMPARE(m->sortMode(), QStringLiteral("size"));
+        QTRY_COMPARE(names().first(), QStringLiteral("beta.txt"));
+        // Largest has no other way round in the sort orders, so it stays.
+        clickItem(f.window, size);
+        QTRY_COMPARE(m->sortMode(), QStringLiteral("size"));
+
+        clickItem(f.window, name);
+        QTRY_COMPARE(m->sortMode(), QStringLiteral("name"));
+        QTRY_COMPARE(names(), (QStringList{"alpha.txt", "beta.txt", "zdir"}));
+
+        // The order chosen is remembered for the folder, as the menu's is.
+        clickItem(f.window, modified);
+        QTRY_COMPARE(m->sortMode(), QStringLiteral("modified"));
+        QCOMPARE(Backend::sortFor(dir.path()), QStringLiteral("modified"));
+
+        // A heading shows only while its column does, and the row of
+        // headings only over the list.
+        const auto row = [&] {
+            return findVisibleItem(f.pane, [](QQuickItem *item) {
+                return item->property("showDate").isValid() && item->property("name").toString() == "alpha.txt";
+            });
+        };
+        QTRY_VERIFY(row());
+        QCOMPARE(modified->isVisible(), row()->property("showDate").toBool());
+        QCOMPARE(size->isVisible(), row()->property("showSize").toBool());
+        f.pane->setProperty("viewMode", QStringLiteral("grid"));
+        QTRY_VERIFY(!header->isVisible());
+        f.pane->setProperty("viewMode", QStringLiteral("list"));
+        QTRY_VERIFY(header->isVisible());
+    }
+
     void sortSaidStaysInsideANarrowPane()
     {
         QTemporaryDir dir;
