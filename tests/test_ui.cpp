@@ -1,5 +1,6 @@
 #include "test_helpers.h"
 
+#include <QAccessible>
 #include <QClipboard>
 #include <QImage>
 #include <QMimeData>
@@ -5752,6 +5753,43 @@ private slots:
         QTRY_VERIFY(!header->isVisible());
         f.pane->setProperty("viewMode", QStringLiteral("list"));
         QTRY_VERIFY(header->isVisible());
+
+        // A screen reader sees each heading as a button it can press.
+        QAccessible::setActive(true);
+        QAccessibleInterface *named = QAccessible::queryAccessibleInterface(name);
+        QVERIFY(named);
+        QCOMPARE(named->role(), QAccessible::Button);
+        QCOMPARE(named->text(QAccessible::Name), QStringLiteral("Name"));
+        QVERIFY(named->actionInterface());
+        named->actionInterface()->doAction(QAccessibleActionInterface::pressAction());
+        QTRY_COMPARE(m->sortMode(), QStringLiteral("name"));
+    }
+
+    void listHeadingsInTheOtherPaneTakeTheKeys()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QVERIFY(QDir(dir.path()).mkpath("inside"));
+        write(dir.filePath("a.txt"), "x");
+        write(dir.filePath("inside/b.txt"), "xx");
+        write(dir.filePath("inside/c.txt"), "xxx");
+        FolioWindowFixture f(dir.path(), dir.path(), QStringLiteral("list"), QSize(1400, 640), 2, 560);
+        QVERIFY(f.ready);
+        f.rightBackend->navigate(dir.filePath("inside"));
+        QTRY_COMPARE(f.rightBackend->folder()->count(), 2);
+
+        // The keys are in the left pane; a heading in the right one sorts the
+        // right one's folder and takes the keys there, so Delete or F2 next
+        // acts on what's in front of it, not on the other pane's selection.
+        QMetaObject::invokeMethod(f.leftPane, "focusView");
+        QTRY_COMPARE(f.window->property("activePane").value<QQuickItem *>(), f.leftPane);
+        auto *modified = f.rightPane->findChild<QQuickItem *>(QStringLiteral("sortHeadingModified"));
+        QVERIFY(modified);
+        clickItem(f.window, modified);
+        QTRY_COMPARE(f.rightBackend->folder()->sortMode(), QStringLiteral("modified"));
+        QTRY_COMPARE(f.window->property("activePane").value<QQuickItem *>(), f.rightPane);
+        QTRY_VERIFY(f.rightPane->property("fileKeys").toBool());
+        QCOMPARE(f.leftBackend->folder()->sortMode(), QStringLiteral("name"));
     }
 
     void sortSaidStaysInsideANarrowPane()

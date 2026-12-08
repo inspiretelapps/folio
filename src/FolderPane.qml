@@ -771,7 +771,9 @@ FocusScope {
             sortMode: backend.folder.sortMode
             zoom: pane.zoom
             tree: backend.folder.expandable
-            onSortChosen: (mode) => backend.chooseSort(mode)
+            // A heading is pressed in this pane, so the keys follow it here,
+            // as they do after a click on one of its rows.
+            onSortChosen: (mode) => { pane.focusView(); backend.chooseSort(mode) }
         }
 
         // Columns, list or grid: each takes the folder's model and keeps the

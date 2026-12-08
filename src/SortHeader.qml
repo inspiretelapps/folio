@@ -82,6 +82,9 @@ Item {
                 color: theme.foreground
             }
         }
+        Accessible.role: Accessible.Button
+        Accessible.name: heading.label
+        Accessible.onPressAction: header.choose(heading.column)
         HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: header.choose(heading.column) }
     }
